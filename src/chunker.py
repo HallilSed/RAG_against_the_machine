@@ -1,35 +1,24 @@
 from pathlib import Path
 import re
-from pydantic import BaseModel
-
-
-class MinimalSource(BaseModel):
-    file_path: str
-    first_character_index: int
-    last_character_index: int
-
-
-class ChunkResult(MinimalSource):
-    content: str
-    indexed_text: str
+from src.data_validation import ChunkRecord
 
 
 class Chunker:
     def __init__(self, max_chunk_size: int = 1500) -> None:
         self.max_chunk_size = max_chunk_size
-        self.all_chunks: list[ChunkResult] = []
+        self.all_chunks: list[ChunkRecord] = []
 
-    def _add_chunk(self, file_path: str, start: int, end: int, content: str, context_header: str = "") -> None:
+    def _add_chunk(self, file_path: str, start: int, end: int,
+                   content: str, context_header: str = "") -> None:
         clean_content = content.strip()
         if not clean_content:
             return
 
-        # Build search-optimized text for BM25 (Header + Content)
         path_words = file_path.replace("/", " ").replace("_", " ").replace(".", " ")
         indexed_text = f"{file_path}\n{path_words}\n{context_header}\n{content}"
 
         self.all_chunks.append(
-            ChunkResult(
+            ChunkRecord(
                 file_path=file_path,
                 first_character_index=start,
                 last_character_index=end,
@@ -71,7 +60,6 @@ class Chunker:
         active_def = ""
 
         for line in lines:
-            # Simple line inspection for definition context
             stripped = line.strip()
             if stripped.startswith("class "):
                 match = re.search(r"class\s+([a-zA-Z0-9_]+)", stripped)
@@ -82,7 +70,6 @@ class Chunker:
                 if match:
                     active_def = match.group(1)
 
-            # Check if adding this line exceeds target size
             if len(current_chunk) + len(line) > self.max_chunk_size and current_chunk:
                 context_hdr = f"# Class: {active_class} | Def: {active_def}"
                 self._add_chunk(

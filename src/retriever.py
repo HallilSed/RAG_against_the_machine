@@ -2,18 +2,16 @@ import argparse
 import json
 from pathlib import Path
 from typing import Any, Literal
-from pydantic import BaseModel
+from src.data_validation import (
+    MinimalSearchResults,
+    MinimalSource,
+    StudentSearchResults,
+)
 from src.my_indexer import CHUNKS_FILE, Index
 
 CODE_EXTENSION: set[str] = {".py"}
 DOCS_EXTENSION: set[str] = {".md", ".txt"}
 CorpusType = Literal["code", "docs"]
-
-
-class MinimalSource(BaseModel):
-    file_path: str
-    first_character_index: int
-    last_character_index: int
 
 
 class Retriever:
@@ -39,12 +37,8 @@ class Retriever:
             )
         raise ValueError(f"Unsupported corpus_type: {corpus_type}")
 
-    def retrieve(
-        self,
-        query: str,
-        corpus_type: CorpusType = "code",
-        k: int = 10,
-    ) -> list[dict]:
+    def retrieve(self, query: str, corpus_type: CorpusType = "code",
+                 k: int = 10) -> list[dict]:
         if not query or not query.strip() or k <= 0:
             return []
 
@@ -72,13 +66,12 @@ class Retriever:
         results: list[dict] = []
         for _, doc_id in ranked[:k]:
             chunk = chunks[doc_id]
-            results.append(
-                MinimalSource(
-                    file_path=chunk["file_path"],
-                    first_character_index=chunk["first_character_index"],
-                    last_character_index=chunk["last_character_index"],
-                ).model_dump()
+            source = MinimalSource(
+                file_path=chunk["file_path"],
+                first_character_index=chunk["first_character_index"],
+                last_character_index=chunk["last_character_index"],
             )
+            results.append(source.model_dump())
 
         return results
 
@@ -116,13 +109,10 @@ class Retriever:
 
         return None
 
-    def search_dataset(
-        self,
-        dataset_path: str | Path,
-        k: int = 10,
-        save_directory: str | Path = "data/processed",
-        corpus_type: CorpusType | None = None,
-    ) -> dict[str, Any]:
+    def search_dataset(self, dataset_path: str | Path, k: int = 10,
+                       save_directory: str | Path = "data/processed",
+                       corpus_type: CorpusType | None = None
+                       ) -> dict[str, Any]:
         ds_path = Path(dataset_path)
         if not ds_path.exists():
             raise FileNotFoundError(f"Dataset path {dataset_path} does not exist.")
@@ -141,25 +131,27 @@ class Retriever:
         resolved_corpus = self._infer_corpus_type(ds_path, corpus_type)
         items = self._load_questions(ds_path)
 
-        search_results: list[dict[str, Any]] = []
+        search_results: list[MinimalSearchResults] = []
         for idx, item in enumerate(items, start=1):
             parsed = self._parse_question_item(item, idx)
             if parsed is None:
                 continue
             qid, question = parsed
-            sources = self.retrieve(query=question, corpus_type=resolved_corpus, k=k)
+            raw_sources = self.retrieve(query=question, corpus_type=resolved_corpus, k=k)
+            sources = [MinimalSource.model_validate(src) for src in raw_sources]
             search_results.append(
-                {
-                    "question_id": qid,
-                    "question": question,
-                    "retrieved_sources": sources,
-                }
+                MinimalSearchResults(
+                    question_id=qid,
+                    question=question,
+                    retrieved_sources=sources,
+                )
             )
 
-        payload: dict[str, Any] = {
-            "search_results": search_results,
-            "k": k,
-        }
+        validated_payload = StudentSearchResults(
+            search_results=search_results,
+            k=k,
+        )
+        payload = validated_payload.model_dump()
 
         out_target = Path(save_directory)
         out_file = (
