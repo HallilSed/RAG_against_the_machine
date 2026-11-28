@@ -1,0 +1,24 @@
+[project]
+name = "rag"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Hallilsed", email = "seddikhallil@gmail.com" }
+]
+requires-python = ">=3.10"
+dependencies = [
+    "accelerate>=1.15.0",
+    "fire>=0.7.1",
+    "pydantic>=2.14.4",
+    "torch>=2.14.1",
+    "tqdm>=4.70.1",
+    "transformers>=5.20.2",
+]
+
+[project.scripts]
+rag = "rag:main"
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14.0"]
+build-backend = "uv_build"
