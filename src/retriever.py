@@ -7,10 +7,8 @@ from src.data_validation import (
     MinimalSource,
     StudentSearchResults,
 )
-from src.my_indexer import CHUNKS_FILE, Index
+from src.indexer import CHUNKS_FILE, Index
 
-CODE_EXTENSION: set[str] = {".py"}
-DOCS_EXTENSION: set[str] = {".md", ".txt"}
 CorpusType = Literal["code", "docs"]
 
 
@@ -165,33 +163,33 @@ class Retriever:
             encoding="utf-8",
         )
         print(f"Saved student_search_results to {out_file}")
-        return payload
+        # return payload
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="BM25 Retriever CLI")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+# def main() -> None:
+#     parser = argparse.ArgumentParser(description="BM25 Retriever CLI")
+#     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    search_cmd = subparsers.add_parser("search_dataset", help="Run retrieval over a dataset JSON")
-    search_cmd.add_argument("--dataset_path", type=Path, required=True)
-    search_cmd.add_argument("--k", type=int, default=10)
-    search_cmd.add_argument("--save_directory", type=Path, default=Path("data/processed"))
-    search_cmd.add_argument("--chunks_file", type=Path, default=CHUNKS_FILE)
-    search_cmd.add_argument("--corpus_type", choices=["code", "docs"], default=None)
+#     search_cmd = subparsers.add_parser("search_dataset", help="Run retrieval over a dataset JSON")
+#     search_cmd.add_argument("--dataset_path", type=Path, required=True)
+#     search_cmd.add_argument("--k", type=int, default=10)
+#     search_cmd.add_argument("--save_directory", type=Path, default=Path("data/processed"))
+#     search_cmd.add_argument("--chunks_file", type=Path, default=CHUNKS_FILE)
+#     search_cmd.add_argument("--corpus_type", choices=["code", "docs"], default=None)
 
-    args = parser.parse_args()
+#     args = parser.parse_args()
 
-    if args.command == "search_dataset":
-        idx = Index()
-        idx.filter_docs(args.chunks_file)
-        retriever = Retriever(index=idx)
-        retriever.search_dataset(
-            dataset_path=args.dataset_path,
-            k=args.k,
-            save_directory=args.save_directory,
-            corpus_type=args.corpus_type,
-        )
+#     if args.command == "search_dataset":
+#         idx = Index()
+#         idx.filter_docs(args.chunks_file)
+#         retriever = Retriever(index=idx)
+#         retriever.search_dataset(
+#             dataset_path=args.dataset_path,
+#             k=args.k,
+#             save_directory=args.save_directory,
+#             corpus_type=args.corpus_type,
+#         )
 
 
-if __name__ == "__main__":
-    main()
+# if __name__ == "__main__":
+#     main()

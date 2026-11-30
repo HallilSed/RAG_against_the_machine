@@ -107,22 +107,19 @@ class Index:
 
         return posting
 
+    
     def filter_docs(self, chunks_file: Path = CHUNKS_FILE) -> None:
-        code_tokenized: list[list[str]] = []
-        code_chunks: list[dict] = []
+        code_chunks, doc_chunks = [], []
+        code_tokenized, docs_tokenized = [], []
 
-        docs_tokenized: list[list[str]] = []
-        doc_chunks: list[dict] = []
-
-        chunks = self.load_document(chunks_file)
-
-        for chunk in chunks:
+        for chunk in self.load_document(chunks_file):
             suffix = Path(chunk["file_path"]).suffix.lower()
             text = chunk.get("indexed_text") or chunk["content"]
 
             if suffix == ".py":
                 code_chunks.append(chunk)
                 code_tokenized.append(self.code_tokenizer(text))
+
             elif suffix in {".md", ".txt"}:
                 doc_chunks.append(chunk)
                 docs_tokenized.append(self.docs_tokenizer(text))
@@ -132,30 +129,19 @@ class Index:
         self.code_tokenized = code_tokenized
         self.docs_tokenized = docs_tokenized
 
-        (
-            self.code_doc_length,
-            self.code_avgdl,
-            self.code_token_to_id,
-        ) = self.build_corpus_stats(code_tokenized)
-        self.code_idf = self.compute_idf(code_tokenized, self.code_token_to_id)
-        self.code_postings = self.bm25_index(
-            code_tokenized,
-            self.code_doc_length,
-            self.code_avgdl,
-            self.code_token_to_id,
-            self.code_idf,
+        self.build_index(code_tokenized, "code")
+        self.build_index(docs_tokenized, "docs")
+
+
+    def build_index(self, tokenized: list[list[str]], prefix: str) -> None:
+        doc_length, avgdl, token_to_id = self.build_corpus_stats(tokenized)
+        idf = self.compute_idf(tokenized, token_to_id)
+        postings = self.bm25_index(
+            tokenized, doc_length, avgdl, token_to_id, idf
         )
 
-        (
-            self.docs_doc_length,
-            self.docs_avgdl,
-            self.docs_token_to_id,
-        ) = self.build_corpus_stats(docs_tokenized)
-        self.docs_idf = self.compute_idf(docs_tokenized, self.docs_token_to_id)
-        self.docs_postings = self.bm25_index(
-            docs_tokenized,
-            self.docs_doc_length,
-            self.docs_avgdl,
-            self.docs_token_to_id,
-            self.docs_idf,
-        )
+        setattr(self, f"{prefix}_doc_length", doc_length)
+        setattr(self, f"{prefix}_avgdl", avgdl)
+        setattr(self, f"{prefix}_token_to_id", token_to_id)
+        setattr(self, f"{prefix}_idf", idf)
+        setattr(self, f"{prefix}_postings", postings)

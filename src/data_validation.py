@@ -20,8 +20,8 @@ class UnansweredQuestion(BaseModel):
 
 
 class AnsweredQuestion(UnansweredQuestion):
-    sources: List[MinimalSource]
     answer: str
+    sources: List[MinimalSource]
 
 
 class RagDataset(BaseModel):
