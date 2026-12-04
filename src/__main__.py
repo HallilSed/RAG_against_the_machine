@@ -16,10 +16,13 @@ from src.retriever import CorpusType, Retriever
 from src.data_validation import MinimalSource
 
 
+INDEXED_SOURCES = Path("data/raw/vllm-0.10.1")
+
+
 class RagCLI:
     """Command-Line Interface for the RAG Pipeline."""
 
-    def index(self, max_chunk_size: int = 1500, target_dir: str = "data/raw",
+    def index(self, max_chunk_size: int = 1500, target_dir: str = str(INDEXED_SOURCES),
               output_file: str = str(CHUNKS_FILE)) -> None:
         """Ingest target_dir files into chunks and write index data under output_file."""
         if max_chunk_size <= 0:
