@@ -6,8 +6,9 @@ from src.data_validation import (
     MinimalSearchResults,
     MinimalSource,
     StudentSearchResults,
+    RagDataset,
 )
-from src.indexer import CHUNKS_FILE, Index
+from src.indexer import Index, CHUNKS_FILE
 
 CorpusType = Literal["code", "docs"]
 
@@ -65,28 +66,34 @@ class Retriever:
         ]
 
     def search_dataset(self, dataset_path: str | Path, k: int = 10,
-                       save_directory: str | Path = "data/processed",
-                       corpus_type: CorpusType | None = None) -> dict[str, Any]:
+                       save_directory: str | Path = "data/processed") -> dict[str, Any]:
         ds_path = Path(dataset_path)
         if not ds_path.exists():
             raise FileNotFoundError(f"Dataset path {dataset_path} does not exist.")
 
         resolved_corpus: CorpusType = (
-            corpus_type
-            if corpus_type is not None
-            else ("docs" if "doc" in ds_path.name.lower() else "code")
+            ("docs" if "doc" in ds_path.name.lower() else "code")
         )
 
         data = json.loads(ds_path.read_text(encoding="utf-8"))
-        items = data if isinstance(data, list) else data.get("rag_questions", data.get("questions", []))
-
+        
+        if isinstance(data, dict) and "rag_questions" in data:
+            items = RagDataset.model_validate(data).rag_questions
+        elif isinstance(data, dict):
+            items = data.get("questions", [])
+        elif isinstance(data, list):
+            items = data
+        else:
+            items = []
+        
         results: list[MinimalSearchResults] = []
-        for idx, item in enumerate(items, start=1):
-            if isinstance(item, str):
-                qid, question = f"q_{idx}", item.strip()
+        for item in items:
+            if hasattr(item, "question"):
+                qid = str(item.question_id)
+                question = str(item.question).strip()
             elif isinstance(item, dict):
-                qid = str(item.get("question_id", item.get("id", f"q_{idx}")))
-                question = str(item.get("question", item.get("text", item.get("query", "")))).strip()
+                qid = str(item.get("question_id", ""))
+                question = str(item.get("question", "")).strip()
             else:
                 continue
 
@@ -112,3 +119,4 @@ class Retriever:
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Student search result is saved inside {out_file}")
+        # return payload

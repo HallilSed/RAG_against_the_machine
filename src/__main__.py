@@ -80,10 +80,10 @@ class RagCLI:
             print(f"Error during search operation: {exc}")
             return []
 
-    def search_dataset(self, dataset_path: str, k: int = 10,
+    def search_dataset(self, dataset_path: str,
                        save_directory: str = "data/output/search_results",
-                       chunks_file: str = str(CHUNKS_FILE),
-                       corpus_type: CorpusType | None = None) -> dict[str, Any]:
+                       k: int = 10,
+                       chunks_file: str = str(CHUNKS_FILE)) -> None:
         """Run search over a dataset JSON file/directory and write StudentSearchResults."""
         if k <= 0:
             print(f"Warning: k must be positive (received {k}). Setting k=10.")
@@ -98,11 +98,10 @@ class RagCLI:
             idx = Index()
             idx.filter_docs(c_file)
             retriever = Retriever(index=idx, chunks_file=c_file)
-            return retriever.search_dataset(
+            retriever.search_dataset(
                 dataset_path=dataset_path,
                 k=k,
                 save_directory=save_directory,
-                corpus_type=corpus_type,
             )
         except (FileNotFoundError, ValueError, ValidationError, OSError) as exc:
             print(f"Error in search_dataset: {exc}")
