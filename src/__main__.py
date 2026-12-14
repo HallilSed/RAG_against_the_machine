@@ -118,7 +118,7 @@ class RagCLI:
         clean_query = query.strip() if isinstance(query, str) else ""
         if not clean_query:
             fallback = MinimalAnswer(
-                question_id="q_single",
+                question_id="q_1",
                 question=query if isinstance(query, str) else "",
                 retrieved_sources=[],
                 answer="No question provided.",
@@ -146,7 +146,7 @@ class RagCLI:
         try:
             generator = AnswerGeneration(model_name=model_name)
             search_item = MinimalSearchResults(
-                question_id="q_single",
+                question_id="q_1",
                 question=clean_query,
                 retrieved_sources=sources,
             )
@@ -159,7 +159,7 @@ class RagCLI:
         except Exception as exc:
             print(f"Error generating answer: {exc}")
             fallback = MinimalAnswer(
-                question_id="q_single",
+                question_id="q_1",
                 question=clean_query,
                 retrieved_sources=sources,
                 answer="Unable to generate an answer due to an internal error.",

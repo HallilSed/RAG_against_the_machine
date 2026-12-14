@@ -19,36 +19,30 @@ DEFAULT_MODEL_NAME = "Qwen/Qwen3-0.6B"
 
 
 class AnswerGeneration:
-    def __init__(
-        self,
-        model_name: str = DEFAULT_MODEL_NAME,
-        augmenter: ContextAugmenter | None = None,
-    ) -> None:
+    
+    def __init__(self, model_name: str = DEFAULT_MODEL_NAME, augmenter: ContextAugmenter | None = None) -> None:
         self.model_name = model_name
         self.augmenter = augmenter or ContextAugmenter()
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name, trust_remote_code=True)
-        kwargs: dict[str, Any] = {"trust_remote_code": True, "low_cpu_mem_usage": True}
-        if torch.cuda.is_available():
-            kwargs["device_map"] = "auto"
-            kwargs["dtype"] = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-        else:
-            kwargs["device_map"] = "cpu"
-        self.model = AutoModelForCausalLM.from_pretrained(self.model_name, **kwargs).eval()
+
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model_name, trust_remote_code=True
+        )
+
+        self.model = AutoModelForCausalLM.from_pretrained(
+            model_name,
+            trust_remote_code=True,
+            low_cpu_mem_usage=True,
+            device_map="cpu",
+            torch_dtype=torch.float32,
+        ).eval()
 
     def _max_input_tokens(self, max_new_tokens: int) -> int:
-        cfg = getattr(self.model, "config", None)
-        for attr in ("max_position_embeddings", "seq_length", "model_max_length"):
-            val = getattr(cfg, attr, None) if cfg else None
-            if isinstance(val, int) and 0 < val < 1_000_000:
-                return max(512, val - max(1, max_new_tokens))
-        return max(512, 2048 - max(1, max_new_tokens))
+        config = self.model.config
+        max_tokens = (config.max_position_embeddings)
+        return max(512, max_tokens - max_new_tokens)
 
-    def generate_answer(
-        self,
-        question: str,
-        sources: list[MinimalSource],
-        max_new_tokens: int = 256,
-    ) -> str:
+    def generate_answer(self, question: str, sources: list[MinimalSource], max_new_tokens: int = 256) -> str:
+
         if not question or not question.strip():
             return "No question provided."
 
@@ -90,12 +84,9 @@ class AnswerGeneration:
             answer=self.generate_answer(item.question, item.retrieved_sources, max_new_tokens),
         )
 
-    def answer_dataset_payload(
-        self,
-        search_result_items: list[dict[str, Any]],
-        k: int,
-        max_new_tokens: int = 256,
-    ) -> StudentSearchResultsAndAnswer:
+    def answer_dataset_payload(self, search_result_items: list[dict[str, Any]],
+                               k: int, max_new_tokens: int = 256
+                               ) -> StudentSearchResultsAndAnswer:
         answered = [
             self.answer_search_result(MinimalSearchResults.model_validate(x), max_new_tokens)
             for x in tqdm(search_result_items, desc="Generating answers")
