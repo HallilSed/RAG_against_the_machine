@@ -20,46 +20,6 @@ class ContextAugmenter:
         self.max_context_chars = max_context_chars
         self.system_prompt = system_prompt
 
-    # def slice_source(self, source: MinimalSource) -> str:
-    #     """Read and return a bounded text span from a source."""
-    #     path = Path(source.file_path)
-    #     try:
-    #         if not path.exists() or not path.is_file():
-    #             return ""
-    #         text = path.read_text(encoding="utf-8", errors="ignore")
-    #     except OSError:
-    #         return ""
-
-    #     start = max(0, source.first_character_index)
-    #     end = min(len(text), source.last_character_index)
-    #     if end <= start:
-    #         return ""
-
-    #     return text[start:end][: self.max_source_chars]
-
-    # def build_context(self, sources: list[MinimalSource]) -> str:
-    #     """Join retrieved source snippets up to max_context_chars."""
-    #     blocks: list[str] = []
-    #     used_chars = 0
-
-    #     for idx, src in enumerate(sources, start=1):
-    #         snippet = self.slice_source(src).strip()
-    #         if not snippet:
-    #             continue
-
-    #         header = (
-    #             f"[Source {idx}] {src.file_path} "
-    #             f"({src.first_character_index}:{src.last_character_index})\n"
-    #         )
-    #         entry = f"{header}{snippet}"
-    #         if used_chars + len(entry) > self.max_context_chars:
-    #             break
-
-    #         blocks.append(entry)
-    #         used_chars += len(entry) + 2
-
-    #     return "\n\n".join(blocks)
-
     def format_prompt(self, question: str, context: str, tokenizer: Any | None = None,
                       ) -> str:
         """Format system prompt, context, and question for the model."""
@@ -80,8 +40,6 @@ class ContextAugmenter:
             except Exception as e:
                 print(e)
 
-        # return f"{self.system_prompt}\n\n{user_msg}\n\nAnswer:"
-
     def augment(self,question: str, sources: list[MinimalSource],
         tokenizer: Any | None = None,
     ) -> tuple[str, str]:
@@ -91,9 +49,9 @@ class ContextAugmenter:
         for idx, src in enumerate(sources, start=1):
             try:
                 text = Path(src.file_path)
-            except Exception as e:
+                content = text.read_text(encoding="utf-8", errors="ignore")
+            except (Exception, OSError) as e:
                 print(f"Missing file path: {e}")
-            content = text.read_text(encoding="utf-8", errors="ignore")
             start = max(0, src.first_character_index)
             end = min(len(content), src.last_character_index)
             snippet = content[start:end][: self.max_source_chars].strip()

@@ -2,9 +2,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-import torch
 from tqdm import tqdm
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import pipeline
 
 from src.augmenter import ContextAugmenter
 from src.data_validation import (
@@ -19,60 +18,38 @@ DEFAULT_MODEL_NAME = "Qwen/Qwen3-0.6B"
 
 
 class AnswerGeneration:
-    
-    def __init__(self, model_name: str = DEFAULT_MODEL_NAME, augmenter: ContextAugmenter | None = None) -> None:
+    def __init__(self, model_name: str = DEFAULT_MODEL_NAME,
+                 augmenter: ContextAugmenter | None = None) -> None:
         self.model_name = model_name
         self.augmenter = augmenter or ContextAugmenter()
+        self.pipe = pipeline("text-generation",
+                             model=model_name,
+                             trust_remote_code=True,
+                             device="cpu")
 
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            model_name, trust_remote_code=True
-        )
-
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_name,
-            trust_remote_code=True,
-            low_cpu_mem_usage=True,
-            device_map="cpu",
-            torch_dtype=torch.float32,
-        ).eval()
-
-    def _max_input_tokens(self, max_new_tokens: int) -> int:
-        config = self.model.config
-        max_tokens = (config.max_position_embeddings)
-        return max(512, max_tokens - max_new_tokens)
-
-    def generate_answer(self, question: str, sources: list[MinimalSource], max_new_tokens: int = 256) -> str:
-
+    def generate_answer(self, question: str, sources: list[MinimalSource],
+                        max_new_tokens: int = 256) -> str:
         if not question or not question.strip():
             return "No question provided."
 
         context, prompt = self.augmenter.augment(
             question=question.strip(),
             sources=sources,
-            tokenizer=self.tokenizer,
+            tokenizer=self.pipe.tokenizer,
         )
         if not context:
             return "Insufficient context to answer the question."
 
-        inputs = self.tokenizer(
+        outputs = self.pipe(
             prompt,
-            return_tensors="pt",
-            truncation=True,
-            max_length=self._max_input_tokens(max_new_tokens),
+            max_new_tokens=max(1, max_new_tokens),
+            do_sample=False,
+            return_full_text=False,
         )
-        device = next(self.model.parameters()).device
-        inputs = {k: v.to(device) for k, v in inputs.items()}
-
-        with torch.no_grad():
-            outputs = self.model.generate(
-                **inputs,
-                max_new_tokens=max(1, max_new_tokens),
-                do_sample=False,
-                pad_token_id=self.tokenizer.eos_token_id,
-            )
-
-        prompt_len = inputs["input_ids"].shape[1]
-        return self.tokenizer.decode(outputs[0][prompt_len:], skip_special_tokens=True).strip()
+        generated = outputs[0]["generated_text"]
+        if isinstance(generated, list):
+            generated = generated[-1].get("content", "")
+        return str(generated).strip()
 
     def answer_search_result(
         self, item: MinimalSearchResults, max_new_tokens: int = 256
@@ -85,22 +62,21 @@ class AnswerGeneration:
         )
 
     def answer_dataset_payload(self, search_result_items: list[dict[str, Any]],
-                               k: int, max_new_tokens: int = 256
-                               ) -> StudentSearchResultsAndAnswer:
+                               k: int,
+                               max_new_tokens: int = 256) -> StudentSearchResultsAndAnswer:
         answered = [
             self.answer_search_result(MinimalSearchResults.model_validate(x), max_new_tokens)
             for x in tqdm(search_result_items, desc="Generating answers")
         ]
         return StudentSearchResultsAndAnswer(search_results=answered, k=k)
 
-    def answer_dataset(
-        self,
-        student_search_results_path: str | Path,
-        save_directory: str | Path,
-        max_new_tokens: int = 256,
-    ) -> StudentSearchResultsAndAnswer:
+    def answer_dataset(self, student_search_results_path: str | Path,
+                       save_directory: str | Path,
+                       max_new_tokens: int = 256) -> StudentSearchResultsAndAnswer:
         in_path = Path(student_search_results_path)
-        data = StudentSearchResults.model_validate(json.loads(in_path.read_text(encoding="utf-8")))
+        data = StudentSearchResults.model_validate(
+            json.loads(in_path.read_text(encoding="utf-8"))
+        )
         result = self.answer_dataset_payload(
             [x.model_dump() for x in data.search_results],
             k=data.k,
