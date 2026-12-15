@@ -1,125 +1,96 @@
-
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
 import fire
 from pydantic import ValidationError
+
 from src.chuncker import Chuncker
-from src.data_validation import (
-    MinimalAnswer,
-    MinimalSearchResults,
-    MinimalSource,
-)
-from src.generator import AnswerGeneration, DEFAULT_MODEL_NAME
-from src.indexer import CHUNKS_FILE, Index
-from src.retriever import CorpusType, Retriever
-from src.data_validation import MinimalSource
+from src.data_validation import MinimalAnswer, MinimalSearchResults, MinimalSource
+from src.generator import AnswerGeneration
+from src.indexer import Index
+from src.retriever import Retriever
 
-
-INDEXED_SOURCES = Path("data/raw/vllm-0.10.1")
+CHUNKED_FILE = "data/processed/chunks.json"
+TARGET_FILE = "data/raw/vllm-0.10.1"
+DEFAULT_MODEL_NAME = "Qwen/Qwen3-0.6B"
+CorpusType = Literal["code", "docs"]
 
 
 class RagCLI:
-    """Command-Line Interface for the RAG Pipeline."""
+    
 
-    def index(self, max_chunk_size: int = 1500, target_dir: str = str(INDEXED_SOURCES),
-              output_file: str = str(CHUNKS_FILE)) -> None:
-        """Ingest target_dir files into chunks and write index data under output_file."""
-        if max_chunk_size <= 0:
-            print(f"Invalid max_chunk_size ({max_chunk_size}); using default 2000.")
-            max_chunk_size = 1500
+    def _clean_query(self, query: str) -> str:
+        return query.strip() if isinstance(query, str) else ""
 
+    def _build_retriever(self, chunked_file: str | Path, k: int = 1) -> Retriever | None:
+        if k <= 0:
+            print(f"k={k} must be a positive integer")
+            return None
+        path = Path(chunked_file)
+        if not path.is_file():
+            print(f"Missing file {path}")
+            return None
+        idx = Index()
+        idx.filter_docs(path)
+        return Retriever(index=idx)
+
+    def index(self, max_chunk_size: int = 1500, output_file: str | Path = CHUNKED_FILE,
+              target_file: str | Path = TARGET_FILE) -> None:
+        if not 600 < max_chunk_size <= 2000:
+            raise ValueError("max_chunk_size must be between 600 and 2000")
         try:
-            chuncker = Chuncker(max_chunk_size=1500)
-            chuncker.process_document(target_dir)
-
+            chunker = Chuncker(max_chunk_size=max_chunk_size)
+            chunker.process_document(target_file)
             out_path = Path(output_file)
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            serialized = [chunk.model_dump() for chunk in chuncker.all_chunks]
+            payload = [chunk.model_dump() for chunk in chunker.all_chunks]
+            out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(f"Ingestion complete! {len(payload)}")
+        except Exception as e:
+            print(f"An error occurred during ingestion: {e}")
 
-            out_path.write_text(
-                json.dumps(serialized, indent=2, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            print(
-                f"Ingestion complete! Indexed {len(serialized)} chunks to {out_path}."
-            )
-        except Exception as exc:
-            print(f"Error during index operation: {exc}")
-
-    def search(self, query: str, k: int = 5, chunks_file: str = str(CHUNKS_FILE),
-               corpus_type: CorpusType | None = None
-               ) -> list[dict[str, Any]]:
-        """Return the top-k source locations for a single query."""
-        clean_query = query.strip() if isinstance(query, str) else ""
-        if not clean_query or k <= 0:
-            print(f"Invalid inputs (query='{query}', k={k}). Returning empty results.")
+    def search(self, query: str, k: int = 10, chunked_file: str | Path = CHUNKED_FILE,
+               corpus_type: CorpusType | None = None) -> list[dict[str, Any]]:
+        clean = self._clean_query(query)
+        if not clean:
+            print("Invalid empty query")
             return []
-
-        c_file = Path(chunks_file)
-        if not c_file.exists() or not c_file.is_file():
-            print(f"Chunks file not found: {chunks_file}")
+        retriever = self._build_retriever(chunked_file, k)
+        if not retriever:
             return []
-
         try:
-            idx = Index()
-            idx.filter_docs(c_file)
-            retriever = Retriever(index=idx, chunks_file=c_file)
-            resolved_corpus = corpus_type or "code"
-            results = retriever.retrieve(
-                query=clean_query, corpus_type=resolved_corpus, k=k
-            )
-
-            for item in results:
+            ranked = retriever.retrieve(query=clean, corpus_type=corpus_type or "code", k=k)
+            for item in ranked:
                 print(
-                    f"{item.get('file_path')} "
-                    f"[{item.get('first_character_index')}:{item.get('last_character_index')}]"
+                    f"file_path: {item.get('file_path')}\n"
+                    f"first_character_index: {item.get('first_character_index')}\n"
+                    f"last_character_index: {item.get('last_character_index')}\n"
                 )
-            return results
-        except Exception as exc:
-            print(f"Error during search operation: {exc}")
+            return ranked
+        except Exception as e:
+            print(f"Error during search: {e}")
             return []
 
-    def search_dataset(self, dataset_path: str,
-                       save_directory: str = "data/output/search_results",
-                       k: int = 10,
-                       chunks_file: str = str(CHUNKS_FILE)) -> None:
-        """Run search over a dataset JSON file/directory and write StudentSearchResults."""
-        if k <= 0:
-            print(f"Warning: k must be positive (received {k}). Setting k=10.")
-            k = 10
-
-        c_file = Path(chunks_file)
-        if not c_file.exists() or not c_file.is_file():
-            print(f"Chunks file not found: {chunks_file}")
-            return {"search_results": [], "k": k}
-
+    def search_dataset(self, dataset_path: str, k: int = 10, chunked_files: str = CHUNKED_FILE,
+                       saved_directory: str = "data/output/search_results") -> None:
+        retriever = self._build_retriever(chunked_files, k)
+        if not retriever:
+            return
         try:
-            idx = Index()
-            idx.filter_docs(c_file)
-            retriever = Retriever(index=idx, chunks_file=c_file)
             retriever.search_dataset(
-                dataset_path=dataset_path,
-                k=k,
-                save_directory=save_directory,
+                dataset_path=dataset_path, k=k, save_directory=saved_directory
             )
-        except (FileNotFoundError, ValueError, ValidationError, OSError) as exc:
-            print(f"Error in search_dataset: {exc}")
-            return {"search_results": [], "k": k}
-        except Exception as exc:
-            print(f"Unexpected error in search_dataset: {exc}")
-            return {"search_results": [], "k": k}
+        except Exception as e:
+            print(f"Error occurred during the search operation: {e}")
 
-    def answer(self, query: str, k: int = 5, chunks_file: str = str(CHUNKS_FILE),
-               corpus_type: CorpusType | None = None,
-               model_name: str = DEFAULT_MODEL_NAME,
-               max_new_tokens: int = 256) -> dict[str, Any]:
-        """Answer a single query using retrieved context and LLM generation."""
-        clean_query = query.strip() if isinstance(query, str) else ""
-        if not clean_query:
+    def answer(self, query: str, k: int = 5, model_name: str = DEFAULT_MODEL_NAME,
+               max_new_tokens: int = 256, corpus_type: CorpusType = "code") -> dict[str, Any]:
+        clean = self._clean_query(query)
+        if not clean:
             fallback = MinimalAnswer(
                 question_id="q_1",
-                question=query if isinstance(query, str) else "",
+                question="",
                 retrieved_sources=[],
                 answer="No question provided.",
             )
@@ -127,50 +98,34 @@ class RagCLI:
             return fallback.model_dump()
 
         sources: list[MinimalSource] = []
-        c_file = Path(chunks_file)
-        if k > 0 and c_file.exists() and c_file.is_file():
+        retriever = self._build_retriever(CHUNKED_FILE, k)
+        if retriever:
             try:
-                idx = Index()
-                idx.filter_docs(c_file)
-                retriever = Retriever(index=idx, chunks_file=c_file)
-                resolved_corpus: CorpusType = corpus_type or "code"
-                raw_sources = retriever.retrieve(
-                    query=clean_query,
-                    corpus_type=resolved_corpus,
-                    k=k,
-                )
-                sources = [MinimalSource.model_validate(src) for src in raw_sources]
-            except Exception as exc:
-                print(f"Warning: Failed retrieval step during answer: {exc}")
+                raw = retriever.retrieve(query=clean, corpus_type=corpus_type or "code", k=k)
+                sources = [MinimalSource.model_validate(src) for src in raw]
+            except Exception as e:
+                print(e)
 
         try:
             generator = AnswerGeneration(model_name=model_name)
             search_item = MinimalSearchResults(
-                question_id="q_1",
-                question=clean_query,
-                retrieved_sources=sources,
+                question_id="q_1", question=clean, retrieved_sources=sources
             )
-            result = generator.answer_search_result(
-                item=search_item,
-                max_new_tokens=max_new_tokens,
-            )
+            result = generator.answer_search_result(item=search_item, max_new_tokens=max_new_tokens)
             print(result.answer)
             return result.model_dump()
-        except Exception as exc:
-            print(f"Error generating answer: {exc}")
-            fallback = MinimalAnswer(
+        except Exception:
+            return MinimalAnswer(
                 question_id="q_1",
-                question=clean_query,
+                question=clean,
                 retrieved_sources=sources,
                 answer="Unable to generate an answer due to an internal error.",
-            )
-            return fallback.model_dump()
+            ).model_dump()
 
     def answer_dataset(self, student_search_results_path: str,
                        save_directory: str = "data/output/search_results_and_answer",
                        model_name: str = DEFAULT_MODEL_NAME,
                        max_new_tokens: int = 256) -> dict[str, Any]:
-        """Generate answers for a student search results JSON file."""
         try:
             generator = AnswerGeneration(model_name=model_name)
             result = generator.answer_dataset(
@@ -186,56 +141,8 @@ class RagCLI:
             print(f"Unexpected error in answer_dataset: {exc}")
             return {"search_results": [], "k": 0}
 
-    
-    def evaluate(
-        self, student_search_results_path: str, dataset_path: str, k: int = 5
-    ) -> dict[str, float]:
-        try:
-            pred = json.loads(Path(student_search_results_path).read_text())
-            gt = json.loads(Path(dataset_path).read_text())
-
-            gt_items = gt.get("rag_questions", gt) if isinstance(gt, dict) else gt
-            gt_map = {
-                str(q.get("question_id", q.get("id"))): q.get("sources", [])
-                for q in gt_items
-            }
-
-            recalls = []
-
-            for result in pred.get("search_results", []):
-                golds = gt_map.get(str(result.get("question_id", "")), [])
-                preds = result.get("retrieved_sources", [])[:k]
-
-                if not golds or k <= 0:
-                    continue
-
-                hits = 0
-                for gold in golds:
-                    for source in preds:
-                        same_file = gold.get("file_path") == source.get("file_path")
-                        start = max(gold.get("first_character_index", 0),
-                                    source.get("first_character_index", 0))
-                        end = min(gold.get("last_character_index", 0),
-                                source.get("last_character_index", 0))
-
-                        if same_file and end > start:
-                            hits += 1
-                            break
-
-                recalls.append(hits / len(golds))
-
-            score = sum(recalls) / len(recalls) if recalls else 0.0
-            print(f"Recall@{k}: {score:.3f}")
-            return {f"recall@{k}": score}
-
-        except Exception as exc:
-            print(f"Error during evaluate: {exc}")
-            return {f"recall@{k}": 0.0}
-
-
 
 def main() -> None:
-    """Entrypoint for the Python Fire CLI."""
     fire.Fire(RagCLI)
 
 
