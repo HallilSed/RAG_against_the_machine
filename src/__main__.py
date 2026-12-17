@@ -128,12 +128,12 @@ class RagCLI:
                        max_new_tokens: int = 256) -> dict[str, Any]:
         try:
             generator = AnswerGeneration(model_name=model_name)
-            result = generator.answer_dataset(
+            generator.answer_dataset(
                 student_search_results_path=student_search_results_path,
                 save_directory=save_directory,
                 max_new_tokens=max_new_tokens,
             )
-            return result.model_dump(mode="json")
+            # return result.model_dump(mode="json")
         except (FileNotFoundError, ValueError, ValidationError, OSError) as exc:
             print(f"Error in answer_dataset: {exc}")
             return {"search_results": [], "k": 0}
