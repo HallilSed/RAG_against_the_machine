@@ -1,11 +1,12 @@
 from pathlib import Path
 import re
 from src.data_validation import ChunkRecord
+from tqdm import tqdm
 
 
-class Chuncker:
+class Chunker:
     def __init__(self, max_chunk_size: int = 1500) -> None:
-        self.max_chunk_size = max_chunk_size
+        self.size = max_chunk_size
         self.all_chunks: list[ChunkRecord] = []
 
     def _add_chunk(self, file_path: str, start: int, end: int,
@@ -14,8 +15,10 @@ class Chuncker:
         if not clean_content:
             return
 
-        path_words = file_path.replace("/", " ").replace("_", " ").replace(".", " ")
-        indexed_text = f"{file_path}\n{path_words}\n{context_header}\n{content}"
+        path_words = file_path.replace(
+            "/", " ").replace("_", " ").replace(".", " ")
+        indexed_text = f"{file_path}\n{path_words}\n{context_header}\n"
+        indexed_text += f"{content}"
 
         self.all_chunks.append(
             ChunkRecord(
@@ -33,12 +36,13 @@ class Chuncker:
         pos = 0
 
         while pos < total:
-            if total - pos <= self.max_chunk_size:
+            if total - pos <= self.size:
                 self._add_chunk(file_path, pos, total, content[pos:total])
                 break
 
-            hard_end = pos + self.max_chunk_size
-            newline_idx = content.rfind("\n", pos + (self.max_chunk_size // 2), hard_end)
+            hard_end = pos + self.size
+            newline_idx = content.rfind(
+                "\n", pos + (self.size // 2), hard_end)
             end = newline_idx + 1 if newline_idx > pos else hard_end
 
             self._add_chunk(file_path, pos, end, content[pos:end])
@@ -47,7 +51,8 @@ class Chuncker:
     def chunk_code_files(self, content: str, file_path: str) -> None:
         """
         Line-by-line structural chunker for Python files.
-        Keeps function and class definitions intact while tracking exact character offsets.
+        Keeps function and class definitions intact while tracking exact
+        character offsets.
         """
         lines = content.splitlines(keepends=True)
         if not lines:
@@ -65,12 +70,13 @@ class Chuncker:
                 match = re.search(r"class\s+([a-zA-Z0-9_]+)", stripped)
                 if match:
                     active_class = match.group(1)
-            elif stripped.startswith("def ") or stripped.startswith("async def "):
-                match = re.search(r"(?:async\s+)?def\s+([a-zA-Z0-9_]+)", stripped)
+            elif stripped.startswith(("def ", "async def ")):
+                match = re.search(
+                    r"(?:async\s+)?def\s+([a-zA-Z0-9_]+)", stripped)
                 if match:
                     active_def = match.group(1)
 
-            if len(current_chunk) + len(line) > self.max_chunk_size and current_chunk:
+            if len(current_chunk) + len(line) > self.size and current_chunk:
                 context_hdr = f"# Class: {active_class} | Def: {active_def}"
                 self._add_chunk(
                     file_path,
@@ -97,16 +103,15 @@ class Chuncker:
             )
 
     def process_document(self, target_dir: str) -> None:
-        if self.max_chunk_size > 2000:
-            raise ValueError(f"max_chunk_size exeeded the limit of 2000")
-        target_path = Path(target_dir)
-        if not target_path.exists():
+        if self.size > 2000:
+            raise ValueError("max_chunk_size exeeded the limit of 2000")
+        t_path = Path(target_dir)
+        if not t_path.exists():
             print(f"Warning: Target path {target_dir} does not exist.")
             return
-        
 
-        files = [target_path] if target_path.is_file() else sorted(target_path.rglob("*"))
-        for file_path in files:
+        files = [t_path] if t_path.is_file() else sorted(t_path.rglob("*"))
+        for file_path in tqdm(files, desc="Serialization in progress"):
             if not file_path.is_file():
                 continue
 
@@ -115,7 +120,7 @@ class Chuncker:
                 continue
 
             try:
-                content = file_path.read_text(encoding="utf-8", errors="ignore")
+                content = file_path.read_text(encoding="utf-8")
             except Exception as e:
                 print(f"Error reading {file_path}: {e}")
                 continue

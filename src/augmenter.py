@@ -13,14 +13,16 @@ DEFAULT_SYSTEM_PROMPT = (
 class ContextAugmenter:
     """Builds context from retrieved sources and formats the prompt."""
 
-    def __init__(self, max_source_chars: int = 2000, max_context_chars: int = 6000,
+    def __init__(self, max_source_chars: int = 2000,
+                 max_context_chars: int = 6000,
                  system_prompt: str = DEFAULT_SYSTEM_PROMPT) -> None:
 
         self.max_source_chars = max_source_chars
         self.max_context_chars = max_context_chars
         self.system_prompt = system_prompt
 
-    def format_prompt(self, question: str, context: str, tokenizer: Any | None = None,
+    def format_prompt(self, question: str, context: str,
+                      tokenizer: Any | None = None,
                       ) -> str:
         """Format system prompt, context, and question for the model."""
         user_msg = f"Context:\n{context}\n\nQuestion:\n{question}"
@@ -31,18 +33,21 @@ class ContextAugmenter:
 
         if tokenizer is not None and hasattr(tokenizer, "apply_chat_template"):
             try:
-                return tokenizer.apply_chat_template(
+                rendered = tokenizer.apply_chat_template(
                     messages,
                     tokenize=False,
                     add_generation_prompt=True,
                     enable_thinking=False,
                 )
+                return str(rendered)
             except Exception as e:
                 print(e)
 
-    def augment(self,question: str, sources: list[MinimalSource],
-        tokenizer: Any | None = None,
-    ) -> tuple[str, str]:
+        return f"{self.system_prompt}\n\n{user_msg}\n\nAnswer:"
+
+    def augment(self, question: str, sources: list[MinimalSource],
+                tokenizer: Any | None = None
+                ) -> tuple[str, str]:
         blocks: list[str] = []
         used_chars = 0
 
@@ -52,6 +57,7 @@ class ContextAugmenter:
                 content = text.read_text(encoding="utf-8", errors="ignore")
             except (Exception, OSError) as e:
                 print(f"Missing file path: {e}")
+                continue
             start = max(0, src.first_character_index)
             end = min(len(content), src.last_character_index)
             snippet = content[start:end][: self.max_source_chars].strip()
@@ -73,5 +79,7 @@ class ContextAugmenter:
         if not context:
             return "", ""
 
-        prompt = self.format_prompt(question=question, context=context, tokenizer=tokenizer)
+        prompt = self.format_prompt(
+            question=question, context=context, tokenizer=tokenizer
+            )
         return context, prompt

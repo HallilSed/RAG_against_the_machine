@@ -58,21 +58,25 @@ class AnswerGeneration:
             question_id=item.question_id,
             question=item.question,
             retrieved_sources=item.retrieved_sources,
-            answer=self.generate_answer(item.question, item.retrieved_sources, max_new_tokens),
+            answer=self.generate_answer(
+                item.question, item.retrieved_sources, max_new_tokens),
         )
 
-    def answer_dataset_payload(self, search_result_items: list[dict[str, Any]],
+    def answer_dataset_payload(self, search_result_item: list[dict[str, Any]],
                                k: int,
-                               max_new_tokens: int = 256) -> StudentSearchResultsAndAnswer:
+                               max_new_tokens: int = 256
+                               ) -> StudentSearchResultsAndAnswer:
         answered = [
-            self.answer_search_result(MinimalSearchResults.model_validate(x), max_new_tokens)
-            for x in tqdm(search_result_items, desc="Generating answers")
+            self.answer_search_result(
+                MinimalSearchResults.model_validate(x), max_new_tokens)
+            for x in tqdm(search_result_item, desc="Generating answers")
         ]
         return StudentSearchResultsAndAnswer(search_results=answered, k=k)
 
     def answer_dataset(self, student_search_results_path: str | Path,
                        save_directory: str | Path,
-                       max_new_tokens: int = 256) -> StudentSearchResultsAndAnswer:
+                       max_new_tokens: int = 256
+                       ) -> StudentSearchResultsAndAnswer:
         in_path = Path(student_search_results_path)
         data = StudentSearchResults.model_validate(
             json.loads(in_path.read_text(encoding="utf-8"))
@@ -83,7 +87,11 @@ class AnswerGeneration:
             max_new_tokens=max_new_tokens,
         )
         out_dir = Path(save_directory)
-        out_file = out_dir if out_dir.suffix.lower() == ".json" else out_dir / in_path.name
+        if out_dir.suffix.lower() == ".json":
+            out_file = out_dir
+        else:
+            out_file = out_dir / in_path.name
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(json.dumps(result.model_dump(mode="json"), indent=2), encoding="utf-8")
+        out_file.write_text(
+            json.dumps(result.model_dump(mode="json"), indent=2))
         return result

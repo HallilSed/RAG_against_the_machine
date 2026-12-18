@@ -35,7 +35,7 @@ class MinimalSearchResults(BaseModel):
 
 
 class MinimalAnswer(MinimalSearchResults):
-    answer: str
+    answer: str = "No question provided."
 
 
 class StudentSearchResults(BaseModel):

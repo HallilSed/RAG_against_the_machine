@@ -1,6 +1,7 @@
 from collections import Counter
 import json
 import math
+from tqdm import tqdm
 from pathlib import Path
 import re
 from src.data_validation import MinimalSource
@@ -14,6 +15,18 @@ class LoadedChunk(MinimalSource):
 
 
 class Index:
+    
+    code_doc_length: list[int]
+    code_avgdl: float
+    code_token_to_id: dict[str, int]
+    code_idf: list[float]
+    code_postings: dict[int, list[tuple[int, float]]]
+
+    docs_doc_length: list[int]
+    docs_avgdl: float
+    docs_token_to_id: dict[str, int]
+    docs_idf: list[float]
+    docs_postings: dict[int, list[tuple[int, float]]]
 
     def load_document(self, chunks_file: Path = CHUNKS_FILE) -> list[dict]:
         if not chunks_file.exists():
@@ -25,7 +38,9 @@ class Index:
         if not raw_chunks:
             raise ValueError(f"{chunks_file} file is empty")
 
-        validated = [LoadedChunk.model_validate(item).model_dump() for item in raw_chunks]
+        validated = [
+            LoadedChunk.model_validate(it).model_dump() for it in raw_chunks
+            ]
         return validated
 
     def code_tokenizer(self, text: str) -> list[str]:
@@ -51,7 +66,8 @@ class Index:
         return tokens
 
     @staticmethod
-    def build_corpus_stats(tokenized_docs: list[list[str]]) -> tuple[list[int], float, dict[str, int]]:
+    def build_corpus_stats(tokenized_docs: list[list[str]]
+                           ) -> tuple[list[int], float, dict[str, int]]:
         doc_lengths = [len(tokens) for tokens in tokenized_docs]
         avgdl = (sum(doc_lengths) / len(doc_lengths)) if doc_lengths else 0.0
 
@@ -64,7 +80,8 @@ class Index:
 
         return doc_lengths, avgdl, token_to_id
 
-    def compute_idf(self, tokenized_docs: list[list[str]], token_to_id: dict[str, int]) -> list[float]:
+    def compute_idf(self, tokenized_docs: list[list[str]],
+                    token_to_id: dict[str, int]) -> list[float]:
         n_docs = len(tokenized_docs)
 
         if n_docs == 0 or not token_to_id:
@@ -85,7 +102,8 @@ class Index:
 
         return idf_scores
 
-    def bm25_index(self, tokenized_docs: list[list[str]], doc_lengths: list[int],
+    def bm25_index(self, tokenized_docs: list[list[str]],
+                   doc_lengths: list[int],
                    avgdl: float, token_to_id: dict[str, int],
                    idf_scores: list[float], k1: float = 1.5, b: float = 0.75,
                    ) -> dict[int, list[tuple[int, float]]]:
@@ -93,7 +111,9 @@ class Index:
         if not tokenized_docs or avgdl <= 0 or not token_to_id:
             return {}
 
-        posting: dict[int, list[tuple[int, float]]] = {t_id: [] for t_id in token_to_id.values()}
+        posting: dict[int, list[tuple[int, float]]] = {
+            t_id: [] for t_id in token_to_id.values()
+            }
 
         for doc_id, tokens in enumerate(tokenized_docs):
             tf_counts = Counter(tokens)
@@ -107,12 +127,12 @@ class Index:
 
         return posting
 
-    
     def filter_docs(self, chunks_file: Path = CHUNKS_FILE) -> None:
+
         code_chunks, doc_chunks = [], []
         code_tokenized, docs_tokenized = [], []
-
-        for chunk in self.load_document(chunks_file):
+        loaded_docs = self.load_document(chunks_file)
+        for chunk in tqdm(loaded_docs, desc="loading docs"):
             suffix = Path(chunk["file_path"]).suffix.lower()
             text = chunk.get("indexed_text") or chunk["content"]
 
@@ -132,7 +152,6 @@ class Index:
         self.build_index(code_tokenized, "code")
         self.build_index(docs_tokenized, "docs")
 
-
     def build_index(self, tokenized: list[list[str]], prefix: str) -> None:
         doc_length, avgdl, token_to_id = self.build_corpus_stats(tokenized)
         idf = self.compute_idf(tokenized, token_to_id)
@@ -140,8 +159,13 @@ class Index:
             tokenized, doc_length, avgdl, token_to_id, idf
         )
 
-        setattr(self, f"{prefix}_doc_length", doc_length)
-        setattr(self, f"{prefix}_avgdl", avgdl)
-        setattr(self, f"{prefix}_token_to_id", token_to_id)
-        setattr(self, f"{prefix}_idf", idf)
-        setattr(self, f"{prefix}_postings", postings)
+        stats = {
+        "doc_length": doc_length,
+        "avgdl": avgdl,
+        "token_to_id": token_to_id,
+        "idf": idf,
+        "postings": postings,
+    }
+
+        for name, value in stats.items():
+            setattr(self, f"{prefix}_{name}", value)
