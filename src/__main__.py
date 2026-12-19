@@ -1,13 +1,12 @@
 import json
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import fire
 from pydantic import ValidationError
 
 from src.chunker import Chunker
 from src.data_validation import (
-    MinimalAnswer,
     MinimalSearchResults,
     MinimalSource
     )
@@ -39,7 +38,7 @@ class RagCLI:
             return None
         idx = Index()
         idx.filter_docs(path)
-        return Retriever(index=idx)
+        return Retriever(index=idx, chunks_file=path)
 
     def index(self, max_chunk_size: int = 1500,
               output_file: str | Path = CHUNKED_FILE,
@@ -91,15 +90,17 @@ class RagCLI:
 
     def answer(self, query: str, k: int = 5,
                model_name: str = DEFAULT_MODEL_NAME,
-               max_new_tokens: int = 256, corpus_type: CorpusType = "code"
+               max_new_tokens: int = 256, corpus_type: CorpusType = "code",
+               chunked_file: str | Path = CHUNKED_FILE
                ) -> dict[str, Any] | None:
         clean = self._clean_query(query)
         if not clean:
-            print("\nAnswer: No question provided\n")
+            msg = "No question provided"
+            print(f"\nAnswer: {msg}\n")
             return None
 
         sources: list[MinimalSource] = []
-        retriever = self._build_retriever(CHUNKED_FILE, k)
+        retriever = self._build_retriever(chunked_file, k)
         if retriever:
             try:
                 raw = retriever.retrieve(
@@ -116,9 +117,11 @@ class RagCLI:
             result = generator.answer_search_result(
                 item=search_item, max_new_tokens=max_new_tokens)
             print(result.answer)
-            return result.model_dump()
-        except Exception:
-            print("Unable to generate an answer due to an internal error.")
+            payload = cast(dict[str, Any], result.model_dump())
+            return payload
+        except Exception as e:
+            msg = f"Error generating answer: {e}"
+            print(msg)
             return None
 
     def answer_dataset(self, student_search_results_path: str,
@@ -127,11 +130,13 @@ class RagCLI:
                        max_new_tokens: int = 256) -> dict[str, Any]:
         try:
             generator = AnswerGeneration(model_name=model_name)
-            generator.answer_dataset(
+            result = generator.answer_dataset(
                 student_search_results_path=student_search_results_path,
                 save_directory=save_directory,
                 max_new_tokens=max_new_tokens,
             )
+            dumped = cast(dict[str, Any], result.model_dump(mode="json"))
+            return dumped
         except (FileNotFoundError, ValueError, ValidationError, OSError) as e:
             print(f"Error in answer_dataset: {e}")
             return {"search_results": [], "k": 0}

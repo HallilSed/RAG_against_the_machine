@@ -15,13 +15,12 @@ class LoadedChunk(MinimalSource):
 
 
 class Index:
-    
+
     code_doc_length: list[int]
     code_avgdl: float
     code_token_to_id: dict[str, int]
     code_idf: list[float]
     code_postings: dict[int, list[tuple[int, float]]]
-
     docs_doc_length: list[int]
     docs_avgdl: float
     docs_token_to_id: dict[str, int]
@@ -160,12 +159,12 @@ class Index:
         )
 
         stats = {
-        "doc_length": doc_length,
-        "avgdl": avgdl,
-        "token_to_id": token_to_id,
-        "idf": idf,
-        "postings": postings,
-    }
+            "doc_length": doc_length,
+            "avgdl": avgdl,
+            "token_to_id": token_to_id,
+            "idf": idf,
+            "postings": postings,
+            }
 
         for name, value in stats.items():
             setattr(self, f"{prefix}_{name}", value)
