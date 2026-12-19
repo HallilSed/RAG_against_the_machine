@@ -47,7 +47,7 @@ class Retriever:
             return []
 
         scores = [0.0] * len(chunks)
-        for token in tqdm(tokenizer(query), desc="Search in progress"):
+        for token in tokenizer(query):
             token_id = token_to_id.get(token)
             if token_id is None:
                 continue

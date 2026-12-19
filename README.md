@@ -69,7 +69,23 @@ Where:
 - **During retrieval:** The query is tokenized and scored against the indexed chunks using BM25. The top-k chunks are returned as lightweight MinimalSource spans (file_path, first_character_index, last_character_index).
 
 ## Performance Analysis
-Retrieval quality is measured with recall@k across single and dataset queries. End-to-end latency on CPU is dominated by model loading and autoregressive token generation (`Qwen/Qwen3-0.6B`), while per-query overhead is kept low by capping context sizes via max_source_chars and max_context_chars.
+
+Retrieval quality is evaluated using **Recall@k**, which measures the fraction of ground-truth source spans for a question that overlap with at least one retrieved chunk in the top-k results (matching `file_path` with character-span IoU >= 0.05). In `RagCLI.evaluate`, per-question recall is averaged across all evaluated questions, and `evaluate_student_search_results` reports cutoffs across single-query and dataset runs against `data/processed/chunks.json`.
+
+### Recall@k Summary (Docs Public Dataset)
+
+| Metric | Score | Percentage | Threshold / Notes |
+| :--- | :---: | :---: | :--- |
+| Recall@1 | 0.650 | 65.0% | Top-1 retrieval hit rate |
+| Recall@3 | 0.860 | 86.0% | Top-3 retrieval hit rate |
+| Recall@5 | 0.900 | 90.0% | Meets docs threshold (>= 80%) |
+| Recall@10 | 0.930 | 93.0% | Top-10 retrieval hit rate |
+
+### Latency & Overhead Breakdown
+
+* **BM25 indexing & retrieval:** Precomputing corpus statistics, IDF weights, and postings in `Index` keeps lexical lookup fast relative to generation, while `chunker` separates `.py` structural chunking from `.md`/`.txt` windowing.
+* **Model loading & generation:** On CPU, end-to-end latency in `AnswerGeneration` is dominated by initializing the `Qwen/Qwen3-0.6B` text-generation pipeline and running autoregressive decoding (`max_new_tokens`).
+* **Context bounding:** `ContextAugmenter` caps per-query prompt size and serialization cost using `max_source_chars` (default `2000`) and `max_context_chars` (default `6000`), preventing oversized chunks from inflating attention and decoding time.
 
 ## Design Decisions
 * **Schema separation via inheritance (MinimalSource vs. ChunkRecord):** <u>MinimalSource</u> holds lightweight span coordinates (file_path, first_character_index, last_character_index) used across retrieval results and evaluation outputs, while <u>ChunkRecord</u> subclasses MinimalSource to add content and indexed_text during chunking.
@@ -106,6 +122,11 @@ make run (or uv run python -m src index)
 uv run python -m src search "What activation formats does the fused batched MoE layer return in vLLM?"
 ```
 
+* Run for retrieving segment each corpus at its own file:
+```bash
+uv run python -m src search_dataset data/datasets/AnsweredQuestions/dataset_docs_public.json
+```
+
 * Answer generation for each question in dataset:
 ```bash
 uv run python -m src answer_dataset data/output/search_results/dataset_docs_public.json
@@ -116,14 +137,9 @@ uv run python -m src answer_dataset data/output/search_results/dataset_docs_publ
 uv run python -m src answer "What activation formats does the fused batched MoE layer return in vLLM?" --k 2
 ```
 
-* Run for retrieving segment each corpus at its own file:
-```bash
-uv run python -m src search_dataset data/datasets/AnsweredQuestions/dataset_docs_public.json
-```
-
 * Run my evaluation on dataset:
 ```bash
-uv run python -m src evaluate  data/output/search_results/search_result_dataset_docs_public.json data/datasets/AnsweredQuestions/dataset_docs_public.json --k 10
+uv run python -m src evaluate  data/output/search_results/search_result_dataset_docs_public.json data/datasets/AnsweredQuestions/dataset_docs_public.json --k 5
 ```
 
 ## Resources:
