@@ -4,14 +4,9 @@ import math
 from tqdm import tqdm
 from pathlib import Path
 import re
-from src.data_validation import MinimalSource
+from src.data_validation import ChunkRecord
 
 CHUNKS_FILE = Path("data/processed/chunks.json")
-
-
-class LoadedChunk(MinimalSource):
-    content: str
-    indexed_text: str | None = None
 
 
 class Index:
@@ -38,7 +33,7 @@ class Index:
             raise ValueError(f"{chunks_file} file is empty")
 
         validated = [
-            LoadedChunk.model_validate(it).model_dump() for it in raw_chunks
+            ChunkRecord.model_validate(it).model_dump() for it in raw_chunks
             ]
         return validated
 
@@ -46,8 +41,8 @@ class Index:
         expanded = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
         exp_prev = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", expanded)
 
-        parts = re.findall(r"[a-zA-Z0-9]+", exp_prev.lower())
-        snake = re.findall(r"[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+", text.lower())
+        parts = re.findall(r"[a-z0-9]+", exp_prev.lower())
+        snake = re.findall(r"[a-z0-9]+(?:_[a-zA-Z0-9]+)+", text.lower())
 
         return parts + snake
 
