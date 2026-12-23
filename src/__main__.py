@@ -39,9 +39,6 @@ def _has_overlap_iou(gold: dict[str, Any], source: dict[str, Any]) -> bool:
 
 class RagCLI:
 
-    def _clean_query(self, query: str) -> str:
-        return query.strip() if isinstance(query, str) else ""
-
     def _build_retriever(self, chunked_file: str | Path, k: int = 1
                          ) -> Retriever | None:
         if k <= 0:
@@ -74,7 +71,8 @@ class RagCLI:
     def search(self, query: str, k: int = 10,
                chunked_file: str | Path = CHUNKED_FILE,
                corpus_type: CorpusType | None = None) -> list[dict[str, Any]]:
-        clean = self._clean_query(query)
+       
+        clean = query.strip()
         if not clean:
             print("Invalid empty query")
             return []
@@ -108,7 +106,7 @@ class RagCLI:
                max_new_tokens: int = 256, corpus_type: CorpusType = "code",
                chunked_file: str | Path = CHUNKED_FILE
                ) -> dict[str, Any] | None:
-        clean = self._clean_query(query)
+        clean = query.strip()
         if not clean:
             msg = "No question provided"
             print(f"\nAnswer: {msg}\n")

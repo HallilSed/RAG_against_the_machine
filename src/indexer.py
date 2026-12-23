@@ -42,7 +42,7 @@ class Index:
         exp_prev = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", expanded)
 
         parts = re.findall(r"[a-z0-9]+", exp_prev.lower())
-        snake = re.findall(r"[a-z0-9]+(?:_[a-zA-Z0-9]+)+", text.lower())
+        snake = re.findall(r"[a-z0-9]+(?:_[a-z0-9]+)+", text.lower())
 
         return parts + snake
 

@@ -129,4 +129,3 @@ class Retriever:
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_text(json.dumps(payload, indent=2))
         print(f"Student search result is saved inside {out_file}")
-        # return payload
