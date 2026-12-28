@@ -11,7 +11,6 @@ class MinimalSource(BaseModel):
 
 class ChunkRecord(MinimalSource):
     content: str
-    indexed_text: str
 
 
 class UnansweredQuestion(BaseModel):

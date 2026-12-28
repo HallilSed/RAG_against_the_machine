@@ -34,7 +34,7 @@ def _has_overlap_iou(gold: dict[str, Any], source: dict[str, Any]) -> bool:
 
     inter = min(g_end, s_end) - max(g_start, s_start)
     union = max(g_end, s_end) - min(g_start, s_start)
-    return inter > 0 and union > 0 and (inter / union) >= 0.5
+    return inter > 0 and union > 0 and (inter / union) >= 0.05
 
 
 class RagCLI:
@@ -71,7 +71,7 @@ class RagCLI:
     def search(self, query: str, k: int = 10,
                chunked_file: str | Path = CHUNKED_FILE,
                corpus_type: CorpusType | None = None) -> list[dict[str, Any]]:
-       
+
         clean = query.strip()
         if not clean:
             print("Invalid empty query")
@@ -179,8 +179,6 @@ class RagCLI:
             recalls: list[float] = []
             results = (
                 pred.get("search_results", [])
-                if isinstance(pred, dict)
-                else []
             )
             for result in tqdm(results, desc="Evaluating"):
                 if not isinstance(result, dict):

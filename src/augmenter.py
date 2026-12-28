@@ -54,7 +54,7 @@ class ContextAugmenter:
         for idx, src in enumerate(sources, start=1):
             try:
                 text = Path(src.file_path)
-                content = text.read_text(encoding="utf-8", errors="ignore")
+                content = text.read_text(encoding="utf-8")
             except (Exception, OSError) as e:
                 print(f"Missing file path: {e}")
                 continue

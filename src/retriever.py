@@ -86,10 +86,6 @@ class Retriever:
 
         if isinstance(data, dict) and "rag_questions" in data:
             items = RagDataset.model_validate(data).rag_questions
-        elif isinstance(data, dict):
-            items = data.get("questions", [])
-        elif isinstance(data, list):
-            items = data
         else:
             items = []
 
@@ -98,9 +94,6 @@ class Retriever:
             if hasattr(item, "question"):
                 qid = str(item.question_id)
                 question = str(item.question).strip()
-            elif isinstance(item, dict):
-                qid = str(item.get("question_id", ""))
-                question = str(item.get("question", "")).strip()
             else:
                 continue
 

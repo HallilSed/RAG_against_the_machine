@@ -1,5 +1,4 @@
 from pathlib import Path
-import re
 from src.data_validation import ChunkRecord
 from tqdm import tqdm
 
@@ -10,15 +9,10 @@ class Chunker:
         self.all_chunks: list[ChunkRecord] = []
 
     def _add_chunk(self, file_path: str, start: int, end: int,
-                   content: str, context_header: str = "") -> None:
+                   content: str) -> None:
         clean_content = content.strip()
         if not clean_content:
             return
-
-        path_words = file_path.replace(
-            "/", " ").replace("_", " ").replace(".", " ")
-        indexed_text = f"{file_path}\n{path_words}\n{context_header}\n"
-        indexed_text += f"{content}"
 
         self.all_chunks.append(
             ChunkRecord(
@@ -26,7 +20,6 @@ class Chunker:
                 first_character_index=start,
                 last_character_index=end,
                 content=content,
-                indexed_text=indexed_text,
             )
         )
 
@@ -49,58 +42,30 @@ class Chunker:
             pos = end
 
     def chunk_code_files(self, content: str, file_path: str) -> None:
-        """
-        Line-by-line structural chunker for Python files.
-        Keeps function and class definitions intact while tracking exact
-        character offsets.
-        """
         lines = content.splitlines(keepends=True)
         if not lines:
             return
 
         current_chunk = ""
-        chunk_start_idx = 0
-        curr_offset = 0
-        active_class = ""
-        active_def = ""
+        chunk_start = 0
+        offset = 0
 
         for line in lines:
-            stripped = line.strip()
-            if stripped.startswith("class "):
-                match = re.search(r"class\s+([a-zA-Z0-9_]+)", stripped)
-                if match:
-                    active_class = match.group(1)
-            elif stripped.startswith(("def ", "async def ")):
-                match = re.search(
-                    r"(?:async\s+)?def\s+([a-zA-Z0-9_]+)", stripped)
-                if match:
-                    active_def = match.group(1)
-
-            if len(current_chunk) + len(line) > self.size and current_chunk:
-                context_hdr = f"# Class: {active_class} | Def: {active_def}"
-                self._add_chunk(
-                    file_path,
-                    chunk_start_idx,
-                    curr_offset,
-                    current_chunk,
-                    context_header=context_hdr,
-                )
-                current_chunk = line
-                chunk_start_idx = curr_offset
-            else:
-                current_chunk += line
-
-            curr_offset += len(line)
-
-        if current_chunk:
-            context_hdr = f"# Class: {active_class} | Def: {active_def}"
-            self._add_chunk(
-                file_path,
-                chunk_start_idx,
-                curr_offset,
-                current_chunk,
-                context_header=context_hdr,
+            is_def_or_class = line.startswith(
+                ("class ", "def ", "async def ")
             )
+            too_big = len(current_chunk) + len(line) > self.size
+
+            if current_chunk and (is_def_or_class or too_big):
+                self._add_chunk(file_path, chunk_start, offset, current_chunk)
+                current_chunk = ""
+                chunk_start = offset
+
+            current_chunk += line
+            offset += len(line)
+
+        if current_chunk.strip():
+            self._add_chunk(file_path, chunk_start, offset, current_chunk)
 
     def process_document(self, target_dir: str) -> None:
         if self.size > 2000:

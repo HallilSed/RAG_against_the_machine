@@ -128,7 +128,7 @@ class Index:
         loaded_docs = self.load_document(chunks_file)
         for chunk in tqdm(loaded_docs, desc="loading docs"):
             suffix = Path(chunk["file_path"]).suffix.lower()
-            text = chunk.get("indexed_text") or chunk["content"]
+            text = chunk["content"]
 
             if suffix == ".py":
                 code_chunks.append(chunk)
