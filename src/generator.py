@@ -36,6 +36,10 @@ class AnswerGeneration:
             question=question.strip(),
             sources=sources,
             tokenizer=self.pipe.tokenizer,
+            model_config=getattr(
+                getattr(self.pipe, "model", None), "config", None
+                ),
+            max_new_tokens=max_new_tokens,
         )
         if not context:
             return "Insufficient context to answer the question."

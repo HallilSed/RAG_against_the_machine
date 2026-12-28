@@ -1,6 +1,7 @@
 from pathlib import Path
 from src.data_validation import ChunkRecord
 from tqdm import tqdm
+import os
 
 
 class Chunker:
@@ -85,6 +86,9 @@ class Chunker:
                 continue
 
             try:
+                if not os.access(file_path, os.R_OK):
+                    raise Exception()
+
                 content = file_path.read_text(encoding="utf-8")
             except Exception as e:
                 print(f"Error reading {file_path}: {e}")
