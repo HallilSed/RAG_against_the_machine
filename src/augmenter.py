@@ -47,7 +47,7 @@ class ContextAugmenter:
 
     def augment(self, question: str, sources: list[MinimalSource],
                 tokenizer: Any | None = None, model_config: Any | None = None,
-                max_new_tokens: int = 256
+                max_new_tokens: int = 500
                 ) -> tuple[str, str]:
         blocks: list[str] = []
         used_chars = 0

@@ -6,6 +6,7 @@ This document explains the two final stages of the project pipeline:
 Retrieved source spans
   -> Context augmentation
   -> Prompt formatting
+  -> Token-budget enforcement
   -> Language-model generation
   -> Answer
 ```
@@ -21,7 +22,7 @@ The pipeline is:
 1. **Chunking:** Split source files into bounded chunks and record exact character spans.
 2. **Indexing:** Separate code and documentation and build separate BM25 indexes.
 3. **Retrieval:** Rank chunks against a question using BM25.
-4. **Augmentation:** Read the original source files and place selected text into a prompt.
+4. **Augmentation:** Read the original source files, place selected text into a prompt, and enforce both character and model token budgets.
 5. **Generation:** Use Qwen to generate an answer from the prompt.
 6. **Evaluation:** Compare retrieved spans with dataset source spans using overlap-based recall.
 
@@ -45,12 +46,14 @@ The model does not receive the whole repository. It receives only the sources th
 
 The context window is the maximum amount of text a model can process in one call. It includes the system instructions, context, question, and generated answer.
 
-This project applies character budgets:
+This project applies two layers of budgeting:
 
-- `max_source_chars`: 2000 characters per source, by default.
-- `max_context_chars`: 6000 characters across all sources, by default.
-
-These are not exact token limits. A character can correspond to multiple tokens, and code identifiers may be tokenized as several pieces.
+1. **Character budgets (fast pre-filter):**
+   - `max_source_chars`: 2000 characters per source, by default.
+   - `max_context_chars`: 6000 characters across all sources, by default.
+2. **Token budget (exact model check):**
+   - When `tokenizer` and `model_config.max_position_embeddings` are available, `augment()` encodes the rendered prompt and reserves `max_new_tokens` for the answer:
+     $$\text{limit} = \max(1,\ \text{max\_position\_embeddings} - \max(1,\ \text{max\_new\_tokens}))$$
 
 ### Causal language modeling
 
@@ -80,14 +83,14 @@ Context augmentation is implemented by `ContextAugmenter` in [augmenter.py](./au
 
 Its responsibilities are:
 
-1. Receive a question.
+1. Receive a question and `max_new_tokens`.
 2. Receive lightweight retrieved source coordinates.
 3. Read the original source files.
 4. Extract relevant character slices.
 5. Truncate oversized snippets.
-6. Respect the total context budget.
-7. Format the system, context, and question messages.
-8. Apply a chat template when the tokenizer supports it.
+6. Respect the total character budget.
+7. Format the system, context, and question messages with a chat template when supported.
+8. Enforce the model's token limit (`max_position_embeddings - max_new_tokens`) by dropping trailing blocks or halving a single oversized block.
 
 ### Retrieved source data contract
 
@@ -117,12 +120,18 @@ This separation keeps retrieval results lightweight. Chunk content is reconstruc
 
 ```text
 ranked sources
-  -> open original file
+  -> open original file (UTF-8)
   -> calculate character slice
   -> truncate source to 2000 characters
   -> build a numbered source header
-  -> add it to context if the total budget permits
+  -> add it to context if the 6000-char budget permits
   -> format the complete prompt
+  -> if tokenizer & model_config.max_position_embeddings exist:
+       compute limit = max(1, max_tokens - max(1, max_new_tokens))
+       while prompt tokens > limit:
+         if > 1 block: pop lowest-ranked block
+         else: halve blocks[0] and strip (return "", "" if empty)
+  -> return (context, prompt)
 ```
 
 ### Reading the original text
@@ -130,10 +139,10 @@ ranked sources
 For every source:
 
 ```python
-content = file.read_text(encoding="utf-8", errors="ignore")
+content = Path(src.file_path).read_text(encoding="utf-8")
 start = max(0, src.first_character_index)
 end = min(len(content), src.last_character_index)
-snippet = content[start:end][:self.max_source_chars].strip()
+snippet = content[start:end][: self.max_source_chars].strip()
 ```
 
 The boundaries are:
@@ -180,6 +189,38 @@ This is rank-priority budgeting:
 - Sources remain in retrieval rank order.
 - Later sources are not considered after the first source that does not fit.
 
+### Model token-budget enforcement
+
+After character-budgeting, `augment()` checks the exact prompt token count when both `tokenizer` (with `encode`) and `model_config.max_position_embeddings` are present:
+
+```python
+limit = max(1, max_tokens - max(1, max_new_tokens))
+while blocks:
+    context = "\n\n".join(blocks)
+    prompt = self.format_prompt(
+        question=question,
+        context=context,
+        tokenizer=tokenizer,
+    )
+    enc = len(tokenizer.encode(prompt, add_special_tokens=False))
+    if enc <= limit:
+        return context, prompt
+    if len(blocks) > 1:
+        blocks.pop()
+    else:
+        blocks[0] = blocks[0][: len(blocks[0]) // 2].strip()
+        if not blocks[0]:
+            return "", ""
+return "", ""
+```
+
+This ensures:
+
+- Output headroom (`max_new_tokens`) is reserved so generation is not squeezed at the context ceiling.
+- Lowest-ranked sources are dropped first to preserve higher-ranked evidence.
+- A single oversized block is progressively halved rather than discarded immediately, keeping as much of the top source as fits.
+- If nothing remains (or `system_prompt` + `question` alone overflow), it returns `("", "")` to trigger abstention.
+
 ### Constructed source blocks
 
 Each accepted source is formatted approximately as:
@@ -209,7 +250,7 @@ context
 prompt
 ```
 
-`context` contains only the assembled source blocks:
+`context` contains only the assembled source blocks that survived both character and token budgeting:
 
 ```text
 [Source 1] ...
@@ -272,7 +313,7 @@ Answer:
 
 ### Insufficient context
 
-If no file can be read or every snippet is empty:
+If no file can be read, every snippet is empty, or token-budget trimming empties the remaining block:
 
 ```python
 return "", ""
@@ -305,13 +346,7 @@ A large context:
 
 #### Character versus token limits
 
-Character limits are approximations:
-
-- Long identifiers may use many tokens.
-- Punctuation and whitespace affect tokenization.
-- Unicode and non-ASCII text may behave differently.
-
-Six thousand characters does not guarantee a prompt will fit in a model context of a particular token size.
+Character limits (`max_source_chars`, `max_context_chars`) are fast approximations, while the token check against `model_config.max_position_embeddings - max_new_tokens` is the exact guardrail against context-window overflow.
 
 #### Top-k versus actual context
 
@@ -319,7 +354,8 @@ Retrieval and augmentation use separate limits:
 
 - `k` controls how many retrieval results are returned.
 - `max_source_chars` controls how much of each source is accepted.
-- `max_context_chars` controls the total assembled context.
+- `max_context_chars` controls the total assembled context before token checks.
+- `max_position_embeddings - max_new_tokens` caps the final rendered prompt tokens.
 
 Retrieving 10 sources does not mean the model receives all 10 sources.
 
@@ -332,7 +368,7 @@ Answer generation is implemented by `AnswerGeneration` in [generator.py](./gener
 It:
 
 1. Validates the question.
-2. Calls `ContextAugmenter`.
+2. Calls `ContextAugmenter` with `tokenizer`, `model_config`, and `max_new_tokens`.
 3. Sends the rendered prompt to Qwen.
 4. Controls decoding.
 5. Extracts generated text.
@@ -375,11 +411,23 @@ The pipeline combines:
 
 ```text
 validate question
-  -> augment question and sources
-  -> construct complete prompt
+  -> augment question, sources, tokenizer, model_config, max_new_tokens
+  -> verify non-empty context
   -> run Qwen
   -> extract and clean answer
 ```
+
+```python
+context, prompt = self.augmenter.augment(
+    question=question.strip(),
+    sources=sources,
+    tokenizer=self.pipe.tokenizer,
+    model_config=getattr(getattr(self.pipe, "model", None), "config", None),
+    max_new_tokens=max_new_tokens,
+)
+```
+
+Passing `model_config` via nested `getattr` keeps the call safe even if a mock or custom pipeline omits `model` or `config`.
 
 ### Generation parameters
 
@@ -394,7 +442,7 @@ outputs = self.pipe(
 
 #### `max_new_tokens`
 
-This limits newly generated tokens, not the input prompt length.
+This limits newly generated tokens, not the input prompt length. It is also passed to `augment()` so the token budget reserves headroom for the generated answer.
 
 The project raises the value to at least 1:
 
@@ -543,6 +591,7 @@ RagCLI.answer(query)
   -> read original source files
   -> extract and truncate snippets
   -> render chat prompt
+  -> enforce model token budget (max_position_embeddings - max_new_tokens)
   -> Qwen pipeline generation
   -> return answer
 ```
@@ -553,9 +602,9 @@ The complete augmented flow is:
 Question
   -> BM25 retrieves ranked source spans
   -> Augmenter reads original files
-  -> Source text is truncated and bounded
+  -> Source text is truncated and char-bounded
   -> System instruction, context, and question become a prompt
-  -> Tokenizer renders chat format
+  -> Tokenizer renders chat format and verifies token budget
   -> Qwen predicts answer tokens
   -> Generated text is cleaned and returned
 ```
@@ -598,8 +647,8 @@ last character index
 
 Augmentation returns:
 
-- Plain bounded context.
-- Complete prompt text.
+- Plain bounded `context` (verified against both character and token budgets).
+- Complete rendered `prompt` text.
 
 ### Generation output
 
@@ -624,11 +673,19 @@ BM25 may locate the correct file but return a chunk that omits the exact answer.
 
 ### Correct span, excessive truncation
 
-The answer may be outside the first 2000 characters of the selected source.
+The answer may be outside the first 2000 characters of the selected source, or halved out during single-block token trimming.
 
 ### Context budget reached before useful evidence
 
 A highly ranked but low-value source can consume enough of the 6000-character budget to exclude later evidence.
+
+### Repeated re-encoding during single-block trimming
+
+If a single block greatly exceeds `max_position_embeddings - max_new_tokens`, halving `blocks[0]` inside the `while` loop re-runs `format_prompt()` and `tokenizer.encode()` on each iteration.
+
+### Non-context token bloat
+
+If `system_prompt` and `question` alone exceed the token limit, halving `blocks[0]` shrinks the context to empty and abstains without explicitly logging that the prompt overhead itself overflowed.
 
 ### The model ignores or misuses context
 
@@ -685,7 +742,7 @@ Understand:
 - Why character counts differ from token counts.
 - Special tokens.
 - Chat-template tokens.
-- Context length measured in tokens.
+- Context length measured in tokens (`max_position_embeddings`).
 
 ### Decoding
 
@@ -744,13 +801,13 @@ Understand:
 
 ## 10. Key mental model
 
-Augmentation is **data selection and prompt construction**.
+Augmentation is **data selection, budgeting, and prompt construction**.
 
 Generation is **probabilistic text prediction conditioned on that prompt**.
 
 ```text
 Retrieval decides what evidence might be relevant.
-Augmentation decides what evidence is actually included.
+Augmentation decides what evidence fits inside the character and token budgets.
 The prompt template decides how evidence and instructions are presented.
 Generation decides which words the model predicts next.
 ```
