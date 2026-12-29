@@ -190,16 +190,16 @@ class RagCLI:
                 if not isinstance(raw_preds, list):
                     continue
                 preds = raw_preds[:cutoff]
-                hits = sum(
-                    1
-                    for gold in golds
-                    if isinstance(gold, dict)
-                    and any(
-                        isinstance(src, dict)
-                        and _has_overlap_iou(gold, src)
-                        for src in preds
-                    )
-                )
+                hits = 0
+                for gold in golds:
+                    matched = False
+                    for src in preds:
+                        if _has_overlap_iou(gold, src):
+                            matched = True
+                            break
+
+                    if matched:
+                        hits += 1
                 recalls.append(hits / len(golds))
 
             score = sum(recalls) / len(recalls) if recalls else 0.0
