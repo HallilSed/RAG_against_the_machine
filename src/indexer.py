@@ -91,7 +91,7 @@ class Index:
 
         for token, token_id in token_to_id.items():
             doc_freq = df[token]
-            idf = math.log((n_docs - doc_freq + 0.5) / (doc_freq + 0.5))
+            idf = math.log(1.0 + (n_docs - doc_freq + 0.5) / (doc_freq + 0.5))
             idf_scores[token_id] = idf
 
         return idf_scores

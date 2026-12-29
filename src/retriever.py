@@ -118,7 +118,8 @@ class Retriever:
             search_results=results, k=k).model_dump()
 
         out_dir = Path(save_directory)
-        out_file = out_dir / f"search_result_{ds_path.name}"
+        out_file = out_dir / ds_path.name
+        print(out_file)
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_text(json.dumps(payload, indent=2))
         print(f"Student search result is saved inside {out_file}")

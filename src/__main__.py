@@ -89,14 +89,14 @@ class RagCLI:
 
     def search_dataset(self, dataset_path: str, k: int = 10,
                        chunked_files: str = CHUNKED_FILE,
-                       saved_directory: str = "data/output/search_results"
+                       save_directory: str = "data/output/search_results"
                        ) -> None:
         retriever = self._build_retriever(chunked_files, k)
         if not retriever:
             return
         try:
             retriever.search_dataset(
-                dataset_path=dataset_path, k=k, save_directory=saved_directory
+                dataset_path=dataset_path, k=k, save_directory=save_directory
             )
         except Exception as e:
             print(f"Error occurred during the search operation: {e}")
